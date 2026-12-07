@@ -454,11 +454,11 @@ def test_managed_rewrite_preserves_literal_backslashes(
     assert title in rendered
     wrapped = f"{start}\n{rendered}\n{end}"
     if existing_kind == "marked":
-        target.write_text(f"{prefix}{start}\nold managed text\n{end}{suffix}", encoding="utf-8")
+        target.write_bytes(f"{prefix}{start}\nold managed text\n{end}{suffix}".encode())
         expected = prefix + wrapped + suffix
     elif existing_kind == "unmarked":
-        target.write_text(prefix, encoding="utf-8")
-        expected = prefix.rstrip() + "\n\n" + wrapped + "\n"
+        target.write_bytes(prefix.encode("utf-8"))
+        expected = prefix + wrapped + "\n"
     else:
         expected = any_gen.user_placeholder + "\n" + wrapped + "\n"
 
@@ -591,7 +591,7 @@ def test_write_keeps_a_crlf_files_line_endings(gen, tmp_path):
 
     gen.write(tmp_path, _minimal_data())
     first = (tmp_path / "TEST.md").read_bytes()
-    assert first.startswith(user.rstrip())
+    assert first.startswith(user)
     assert b"\n" not in first.replace(b"\r\n", b"")
 
     # Writing again replaces the section in place, still byte for byte outside it.
@@ -607,3 +607,29 @@ def test_write_keeps_an_lf_files_line_endings(gen, tmp_path):
     gen.write(tmp_path, _minimal_data())
 
     assert b"\r" not in (tmp_path / "TEST.md").read_bytes()
+
+
+def test_write_preserves_trailing_whitespace_and_blank_lines(gen, tmp_path):
+    for name, eol in (("lf", b"\n"), ("crlf", b"\r\n")):
+        repo_path = tmp_path / name
+        repo_path.mkdir()
+
+        target = repo_path / "TEST.md"
+        original = (
+            b"# Existing content  " + eol
+            + eol
+            + b"Keep this content\t" + eol
+            + eol
+        )
+        target.write_bytes(original)
+
+        preview = gen.render_full(repo_path, _minimal_data())
+        gen.write(repo_path, _minimal_data())
+
+        actual = target.read_bytes()
+
+        # Original user content must remain byte-for-byte unchanged.
+        assert actual.startswith(original)
+
+        # Preview and written output must match.
+        assert preview.encode("utf-8") == actual
