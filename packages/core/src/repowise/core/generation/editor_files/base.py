@@ -116,7 +116,12 @@ class BaseEditorFileGenerator(ABC):
                 content = re.sub(pattern, lambda _match: wrapped, existing, flags=re.DOTALL)
             else:
                 # Append managed section; preserve all existing content
-                content = existing.rstrip() + eol + eol + wrapped + eol
+                content = existing
+                if not content.endswith(eol):
+                    content += eol
+                if not content.endswith(eol * 2):
+                    content += eol
+                content += wrapped + eol
 
         atomic_write_text(target, content, newline="")
         return target
@@ -126,12 +131,26 @@ class BaseEditorFileGenerator(ABC):
         marker_start = self.MARKER_START_FMT.format(tag=self.marker_tag)
         marker_end = self.MARKER_END_FMT.format(tag=self.marker_tag)
         managed = self.render(data)
-        wrapped = f"{marker_start}\n{managed}\n{marker_end}"
         target = repo_path / self.filename
+
         if not target.exists():
+            wrapped = f"{marker_start}\n{managed}\n{marker_end}"
             return f"{self.user_placeholder}\n{wrapped}\n"
-        existing = target.read_text(encoding="utf-8")
+
+        with target.open(encoding="utf-8", newline="") as f:
+            existing = f.read()
+
+        eol = _line_ending(existing)
+        wrapped = f"{marker_start}\n{managed}\n{marker_end}".replace("\n", eol)
+
         if marker_start in existing:
             pattern = re.escape(marker_start) + r".*?" + re.escape(marker_end)
             return re.sub(pattern, lambda _match: wrapped, existing, flags=re.DOTALL)
-        return existing.rstrip() + "\n\n" + wrapped + "\n"
+
+        content = existing
+        if not content.endswith(eol):
+            content += eol
+        if not content.endswith(eol * 2):
+            content += eol
+
+        return content + wrapped + eol
